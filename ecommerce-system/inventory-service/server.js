@@ -2,10 +2,13 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
+const logger = require("./utils/logger");
 require("dotenv").config();
 
 const inventoryRoutes = require("./routes/inventory");
 const { verifyToken } = require("./middleware/auth");
+
+const { requestLogger } = require('./middleware/logging');
 
 const app = express();
 const PORT = process.env.PORT || 4002;
@@ -20,6 +23,7 @@ const limiter = rateLimit({
 app.use(limiter);
 
 // Middleware
+app.use(requestLogger);
 app.use(cors());
 app.use(express.json());
 
@@ -37,7 +41,14 @@ app.get("/health", (req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  logger.error(`${req.method} ${req.url} - ${err.message}`, {
+    error: err.stack,
+    url: req.url,
+    method: req.method,
+    ip: req.ip,
+    userAgent: req.get('User-Agent')
+  });
+  
   res.status(500).json({ error: "Something went wrong!" });
 });
 
@@ -48,11 +59,11 @@ mongoose
     useUnifiedTopology: true,
   })
   .then(() => {
-    console.log("Connected to MongoDB for inventory service");
+    logger.info("Connected to MongoDB for inventory service");
     app.listen(PORT, () => {
-      console.log(`Inventory service running on port ${PORT}`);
+      logger.info(`Inventory service running on port ${PORT}`);
     });
   })
   .catch((error) => {
-    console.error("Error connecting to MongoDB:", error);
+    logger.error("Error connecting to MongoDB:", error);
   });

@@ -30,10 +30,17 @@ router.post("/", verifyToken, async (req, res) => {
 
     // Attempt to send email notification
     try {
-      // In a real application, you would fetch user email from auth service
-      // For now, using a placeholder email
+      // Fetch user email from auth service
+      const axios = require('axios');
+      const authResponse = await axios.get(`${process.env.AUTH_SERVICE_URL || 'http://auth-service:4000'}/api/auth/profile`, {
+        headers: {
+          'Authorization': req.headers.authorization
+        }
+      });
+      
+      const userEmail = authResponse.data.user.email;
       const { subject, html } = formatEmail(notification);
-      await sendEmail("user@example.com", subject, html);
+      await sendEmail(userEmail, subject, html);
 
       // Mark notification as sent
       notification.sent = true;

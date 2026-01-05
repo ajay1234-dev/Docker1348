@@ -1,6 +1,6 @@
 const express = require("express");
 const axios = require("axios");
-const { verifyToken } = require("../middleware/auth");
+const { verifyToken, verifyAdmin } = require("../middleware/auth");
 const { createOrderValidation } = require("../middleware/validation");
 const Order = require("../models/Order");
 
@@ -149,8 +149,8 @@ router.get("/:id", verifyToken, async (req, res) => {
 
 // @route   PUT api/orders/:id
 // @desc    Update order status
-// @access  Private (admin only - would need additional auth check in production)
-router.put("/:id", verifyToken, async (req, res) => {
+// @access  Private (admin only)
+router.put("/:id", verifyAdmin, async (req, res) => {
   try {
     const { status } = req.body;
 
@@ -176,8 +176,8 @@ router.put("/:id", verifyToken, async (req, res) => {
 
 // @route   GET api/orders/user/:userId
 // @desc    Get orders for a specific user (admin only)
-// @access  Private (would need admin auth in production)
-router.get("/user/:userId", verifyToken, async (req, res) => {
+// @access  Private (admin only)
+router.get("/user/:userId", verifyAdmin, async (req, res) => {
   try {
     // In a real application, you'd verify that the requesting user is an admin
     const orders = await Order.find({ userId: req.params.userId }).sort({

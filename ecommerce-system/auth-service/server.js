@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
+const logger = require("./utils/logger");
 require("dotenv").config();
 
 const userRoutes = require("./routes/users");
@@ -19,7 +20,10 @@ const limiter = rateLimit({
 
 app.use(limiter);
 
+const { requestLogger } = require('./middleware/logging');
+
 // Middleware
+app.use(requestLogger);
 app.use(cors());
 app.use(express.json());
 
@@ -38,7 +42,14 @@ app.get("/health", (req, res) => {
 
 // Error handling middleware
 app.use((err, req, res, next) => {
-  console.error(err.stack);
+  logger.error(`${req.method} ${req.url} - ${err.message}`, {
+    error: err.stack,
+    url: req.url,
+    method: req.method,
+    ip: req.ip,
+    userAgent: req.get('User-Agent')
+  });
+  
   res.status(500).json({ error: "Something went wrong!" });
 });
 
@@ -49,11 +60,11 @@ mongoose
     useUnifiedTopology: true,
   })
   .then(() => {
-    console.log("Connected to MongoDB");
+    logger.info("Connected to MongoDB");
     app.listen(PORT, () => {
-      console.log(`Auth service running on port ${PORT}`);
+      logger.info(`Auth service running on port ${PORT}`);
     });
   })
   .catch((error) => {
-    console.error("Error connecting to MongoDB:", error);
+    logger.error("Error connecting to MongoDB:", error);
   });
