@@ -1,0 +1,138 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: docker.io
+  IMAGE_NAME: ecommerce
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [18.x]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v3
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install dependencies
+        run: |
+          cd ecommerce-system/auth-service
+          npm install
+          cd ../orders-service
+          npm install
+          cd ../inventory-service
+          npm install
+          cd ../notifications-service
+          npm install
+
+      - name: Run tests
+        run: |
+          cd ecommerce-system/auth-service
+          npm test
+          cd ../orders-service
+          npm test
+          cd ../inventory-service
+          npm test
+          cd ../notifications-service
+          npm test
+
+  build-and-push:
+    needs: test
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      matrix:
+        service:
+          [
+            auth-service,
+            orders-service,
+            inventory-service,
+            notifications-service,
+            nginx-gateway,
+          ]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v2
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v4
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/${{ matrix.service }}
+          tags: |
+            type=ref,event=branch
+            type=ref,event=pr
+            type=sha,prefix={{branch}}-
+
+      - name: Build and push
+        uses: docker/build-push-action@v4
+        with:
+          context: ./ecommerce-system/${{ matrix.service }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  deploy-to-kubernetes:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      - name: Setup kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: "latest"
+
+      - name: Set up Docker QEMU
+        uses: docker/setup-qemu-action@v2
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v2
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG_DATA }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Update deployments with new image
+        run: |
+          kubectl set image deployment/auth-service auth-service=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/auth-service:${{ github.sha }}
+          kubectl set image deployment/orders-service orders-service=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/orders-service:${{ github.sha }}
+          kubectl set image deployment/inventory-service inventory-service=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/inventory-service:${{ github.sha }}
+          kubectl set image deployment/notifications-service notifications-service=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/notifications-service:${{ github.sha }}
+          kubectl set image deployment/nginx-gateway nginx-gateway=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}/nginx-gateway:${{ github.sha }}
+
+      - name: Verify deployments
+        run: |
+          kubectl rollout status deployment/auth-service
+          kubectl rollout status deployment/orders-service
+          kubectl rollout status deployment/inventory-service
+          kubectl rollout status deployment/notifications-service
+          kubectl rollout status deployment/nginx-gateway

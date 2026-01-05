@@ -1,0 +1,155 @@
+version: "3.8"
+
+services:
+  # MongoDB services
+  mongodb-auth:
+    image: mongo:5
+    container_name: mongodb-auth
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_auth_data:/data/db
+    networks:
+      - ecommerce-network
+
+  mongodb-orders:
+    image: mongo:5
+    container_name: mongodb-orders
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27018:27017"
+    volumes:
+      - mongodb_orders_data:/data/db
+    networks:
+      - ecommerce-network
+
+  mongodb-inventory:
+    image: mongo:5
+    container_name: mongodb-inventory
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27019:27017"
+    volumes:
+      - mongodb_inventory_data:/data/db
+    networks:
+      - ecommerce-network
+
+  mongodb-notifications:
+    image: mongo:5
+    container_name: mongodb-notifications
+    restart: always
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27020:27017"
+    volumes:
+      - mongodb_notifications_data:/data/db
+    networks:
+      - ecommerce-network
+
+  # Microservices
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    restart: always
+    ports:
+      - "4000:4000"
+    environment:
+      - MONGODB_URI=mongodb://admin:password@mongodb-auth:27017/authdb
+      - JWT_SECRET=supersecretkey
+      - JWT_EXPIRE=7d
+      - JWT_REFRESH_SECRET=superrefreshsecret
+      - JWT_REFRESH_EXPIRE=30d
+    depends_on:
+      - mongodb-auth
+    networks:
+      - ecommerce-network
+
+  orders-service:
+    build: ./orders-service
+    container_name: orders-service
+    restart: always
+    ports:
+      - "4001:4001"
+    environment:
+      - MONGODB_URI=mongodb://admin:password@mongodb-orders:27017/ordersdb
+      - JWT_SECRET=supersecretkey
+      - INVENTORY_SERVICE_URL=http://inventory-service:4002
+      - NOTIFICATIONS_SERVICE_URL=http://notifications-service:4003
+    depends_on:
+      - mongodb-orders
+      - inventory-service
+      - notifications-service
+    networks:
+      - ecommerce-network
+
+  inventory-service:
+    build: ./inventory-service
+    container_name: inventory-service
+    restart: always
+    ports:
+      - "4002:4002"
+    environment:
+      - MONGODB_URI=mongodb://admin:password@mongodb-inventory:27017/inventorydb
+      - JWT_SECRET=supersecretkey
+      - NOTIFICATIONS_SERVICE_URL=http://notifications-service:4003
+    depends_on:
+      - mongodb-inventory
+      - notifications-service
+    networks:
+      - ecommerce-network
+
+  notifications-service:
+    build: ./notifications-service
+    container_name: notifications-service
+    restart: always
+    ports:
+      - "4003:4003"
+    environment:
+      - MONGODB_URI=mongodb://admin:password@mongodb-notifications:27017/notificationsdb
+      - JWT_SECRET=supersecretkey
+      - EMAIL_HOST=smtp.gmail.com
+      - EMAIL_PORT=587
+      - EMAIL_USER=your-email@gmail.com
+      - EMAIL_PASS=your-app-password
+      - EMAIL_FROM=noreply@ecommerce.com
+    depends_on:
+      - mongodb-notifications
+    networks:
+      - ecommerce-network
+
+  # API Gateway
+  nginx-gateway:
+    build: ./nginx-gateway
+    container_name: nginx-gateway
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - auth-service
+      - orders-service
+      - inventory-service
+      - notifications-service
+    networks:
+      - ecommerce-network
+
+volumes:
+  mongodb_auth_data:
+  mongodb_orders_data:
+  mongodb_inventory_data:
+  mongodb_notifications_data:
+
+networks:
+  ecommerce-network:
+    driver: bridge
